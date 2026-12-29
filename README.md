@@ -9,7 +9,7 @@ A two-microcontroller door lock system for the ATmega32, written in C with a lay
 - Change the password after verifying the current one
 - Unlock the door: the motor opens it for 15 s, holds for 3 s, then closes it for 15 s
 - Motor speed controlled by PWM on Timer0
-- Buzzer alarm for 1 minute on command from the HMI
+- Buzzer alarm for 1 minute after 3 wrong password attempts
 - Two independent ECUs connected by UART, each with its own MCU
 - Layered architecture: MCAL drivers (GPIO, Timer0 PWM, Timer1, UART, TWI), HAL drivers (LCD, keypad, DC motor, buzzer, external EEPROM), and application
 
@@ -57,7 +57,7 @@ The HMI sends a step command over UART, then the password. The Control ECU repli
 | Byte | Name | Direction | Meaning |
 |---|---|---|---|
 | `0xE1` | `STEP_1_SAVE_PASSWORD` | HMI → Control | Save a new password |
-| `0xE2` | `STEP_3_CHANGE_PASSWORD` | HMI → Control | Change the password after verifying the old one |
+| `0xE2` | `STEP_3_CHANGE_PASSWORD` | HMI → Control | Verify the old password before setting a new one |
 | `0xE3` | `STEP_2_OPEN_DOOR` | HMI → Control | Verify the password and open the door |
 | `0xE4` | `STEP_4_BUZZER_ON` | HMI → Control | Turn the alarm on for 1 minute |
 | `0xF6` | `START_SEND_PASSWOED_ASK` | HMI → Control | Request to start receiving the password |
@@ -109,16 +109,14 @@ The HMI sends a step command over UART, then the password. The Control ECU repli
 2. **Open door:** the HMI sends `0xE3` and the entered password. The Control ECU compares it with the EEPROM copy.
    - **Match:** the Control ECU replies `SUCCESS`, rotates the motor clockwise for 15 s while sending `DOOR_OPEN`, holds for 3 s, then rotates counter-clockwise for 15 s while sending `DOOR_CLOSED`.
    - **No match:** the Control ECU replies `ERROR`.
-3. **Change password:** the old password is verified first, then the new one is saved (`0xE2`).
-4. **Alarm:** on `0xE4`, the Control ECU turns the buzzer on for 60 s.
+3. **Change password:** the old password is verified first (`0xE2`), then the new one is entered twice and saved (`0xE1`).
+4. **Alarm:** after 3 wrong attempts the HMI sends `0xE4`, and the Control ECU turns the buzzer on for 60 s.
 5. **Timing:** the Control ECU counts seconds with Timer1 in compare mode, prescaler 256, and compare value 31250.
 
 ## Project Structure
 
 ```
 Door-Locker-Security-Systems/
-├── docs/
-│   └── schematic.png                 # Circuit schematic
 ├── Project_Eclipse_WS/
 │   ├── Control_ECU/
 │   │   ├── Debug/                    # Build output (generated)
@@ -156,24 +154,25 @@ Door-Locker-Security-Systems/
 
 ### Build
 
-1. Open Eclipse and import `Control_ECU` and `HMI_ECU` from `Project_Eclipse_WS/`.
-2. Build both projects to generate the `.hex` files.
+1. In Eclipse, create two AVR C projects for the `atmega32`, each with a clock frequency of 8000000 Hz.
+2. Add the source files from `Project_Eclipse_WS/Control_ECU/` to one and from `Project_Eclipse_WS/HMI_ECU/` to the other.
+3. Build both projects.
 
 ### Run the Simulation
 
-1. Open `Proteus/finalProject.pdsprj` in Proteus.
-2. Double-click the Control ECU MCU and set **Program File** to the Control_ECU `.hex`.
-3. Double-click the HMI ECU MCU and set **Program File** to the HMI_ECU `.hex`.
-4. Run the simulation and follow the LCD prompts on the keypad.
+1. Open `Door-Locker-Security-Systems/Proteus/finalProject.pdsprj` in Proteus.
+2. Both MCUs already point to the prebuilt `.elf` files in each `Debug/` folder, at 8 MHz. To run your own build, double-click each MCU and change its **Program File**.
+3. Run the simulation and follow the LCD prompts on the keypad. Enter exactly 5 digits, then press `=`.
 
 ## Known Limitations
 
 - The door sequence and the alarm use blocking delays, so the Control ECU does not respond to UART commands while they run.
-- The timing values assume an 8 MHz clock. The schematic shows no crystal, so the MCUs run at the internal 1 MHz clock. At 1 MHz, the Timer1 compare value should be about 3905 instead of 31250.
+- The HMI asks for a new password on every power-up, even though the previous one is still in the EEPROM.
+- The keypad input does not limit the password length, so enter exactly 5 digits.
 - UART receive calls wait without a timeout.
 
 ## Credits
 
-- TWI and UART drivers: Mohamed Tarek
+- TWI, UART, LCD, keypad, and external EEPROM drivers: Mohamed Tarek
 - Timer1 driver: Mohamed Ezzat
 - PWM driver and project code: Mohamed Taha
